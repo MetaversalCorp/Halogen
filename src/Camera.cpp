@@ -43,11 +43,10 @@ void Camera::commitParameters()
         "direction", float3(0.0f, 0.0f, -1.0f));
     const float3 up = getParam<float3>("up", float3(0.0f, 1.0f, 0.0f));
 
+    // Add the direction in double: in float, a camera far from the origin
+    // absorbs the unit direction and the look-at target collapses onto the eye.
     const filament::math::double3 eye = toDouble3(position);
-    const filament::math::double3 center = {
-        position[0] + direction[0],
-        position[1] + direction[1],
-        position[2] + direction[2]};
+    const filament::math::double3 center = eye + toDouble3(direction);
     const filament::math::double3 upVec = toDouble3(up);
     mCamera->lookAt(eye, center, upVec);
 

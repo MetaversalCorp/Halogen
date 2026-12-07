@@ -12,6 +12,7 @@
 #include <utils/Entity.h>
 
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace filament {
@@ -37,16 +38,15 @@ private:
     // change to it re-queues this World for finalize() (rebuilding the
     // instance entities against the new buffers). Deduplicates additions.
     void observe(helium::BaseObject *obj);
+    void observeInstance(Instance *inst);
     void clearObservers();
-    void createEntitiesForInstance(Instance *inst,
-        std::vector<utils::Entity> &aWorldEntity);
     void appendEntitiesForInstance(Instance *inst,
         std::vector<utils::Entity> &aWorldEntity);
+    void destroyEntitiesForInstance(Instance *inst);
     // Point a kept instance's renderables at their geometry's current buffers.
     // Geometry::retireBuffers() destroys the generation from two commits ago,
     // so a renderable left on an old generation is drawn from freed memory.
     void rebindChangedGeometry(Instance *inst);
-    bool instancesArePrefixGrow(const std::vector<Instance *> &aWant) const;
 
     filament::Scene *mScene = nullptr;
     Corrade::Containers::Array<helium::IntrusivePtr<Surface>> mSurfaces;
@@ -62,6 +62,7 @@ private:
     // Array) because IntrusivePtr's move ctor is not noexcept, which the
     // Corrade array's nothrow-move-constructible static_assert rejects.
     std::vector<helium::IntrusivePtr<helium::BaseObject>> mObserved;
+    std::unordered_set<helium::BaseObject *> mObservedSet;
 
     // Geometry buffer generation each instance entity was built against,
     // keyed by entity id, so rebindChangedGeometry() can tell a regenerated
