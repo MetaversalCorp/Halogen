@@ -13,6 +13,8 @@
 #include <Corrade/Containers/StringStl.h>
 #include <Corrade/Containers/StringView.h>
 
+#include <cmath>
+
 using namespace Corrade::Containers::Literals;
 
 ANARI_HALOGEN_TYPEFOR_DEFINITION(Halogen::Camera *);
@@ -43,10 +45,14 @@ void Camera::commitParameters()
         "direction", float3(0.0f, 0.0f, -1.0f));
     const float3 up = getParam<float3>("up", float3(0.0f, 1.0f, 0.0f));
 
-    // Add the direction in double: in float, a camera far from the origin
-    // absorbs the unit direction and the look-at target collapses onto the eye.
+    // Add the direction in double, scaled up to the eye's own magnitude: a unit
+    // direction added to a camera far from the origin is rounded to the eye's
+    // precision (about 1 m at 1e16 m, even in double), which collapses the
+    // look-at target or snaps it to a coarse grid of directions.
     const filament::math::double3 eye = toDouble3(position);
-    const filament::math::double3 center = eye + toDouble3(direction);
+    const double eyeLength = std::sqrt(eye.x * eye.x + eye.y * eye.y + eye.z * eye.z);
+    const double reach = (eyeLength > 1.0) ? eyeLength : 1.0;
+    const filament::math::double3 center = eye + toDouble3(direction) * reach;
     const filament::math::double3 upVec = toDouble3(up);
     mCamera->lookAt(eye, center, upVec);
 
