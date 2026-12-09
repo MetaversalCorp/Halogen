@@ -214,7 +214,7 @@ ANARIObject Device::newObject(const char *objectType, const char *type)
 namespace {
 
 const char *geometrySubtypes[] = {
-    "triangle", "sphere", "cylinder", "curve", "quad", "cone", nullptr};
+    "triangle", "sphere", "cylinder", "curve", "quad", "cone", "line", nullptr};
 const char *cameraSubtypes[] = {
     "perspective", "orthographic", nullptr};
 const char *lightSubtypes[] = {

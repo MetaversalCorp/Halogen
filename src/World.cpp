@@ -167,12 +167,17 @@ void World::appendEntitiesForInstance(Instance *inst,
         // Same threshold as Surface::finalize: PCF + 4x MSAA over a skinned
         // VRM crowd TDRs the GPU, after which beginFrame never returns.
         const uint32_t idxCount = geom->indexCount();
-        const bool castShadows = !geom->hasSkinning()
+        const bool bLine = geom->primitiveKind() == Geometry::kPRIMITIVE_LINES;
+        const auto ePrimitive = bLine
+            ? filament::RenderableManager::PrimitiveType::LINES
+            : filament::RenderableManager::PrimitiveType::TRIANGLES;
+        const bool castShadows = !bLine
+            && !geom->hasSkinning()
             && idxCount <= 196608u;
 
         filament::RenderableManager::Builder builder(1);
         builder.geometry(0,
-                filament::RenderableManager::PrimitiveType::TRIANGLES,
+                ePrimitive,
                 geom->vertexBuffer(), geom->indexBuffer(),
                 0, geom->indexCount())
             .material(0, mat->materialInstance())
@@ -256,8 +261,11 @@ void World::rebindChangedGeometry(Instance *inst)
         if (!ri)
             continue;
 
+        const auto ePrimitive = geom->primitiveKind() == Geometry::kPRIMITIVE_LINES
+            ? filament::RenderableManager::PrimitiveType::LINES
+            : filament::RenderableManager::PrimitiveType::TRIANGLES;
         rcm.setGeometryAt(ri, 0,
-            filament::RenderableManager::PrimitiveType::TRIANGLES,
+            ePrimitive,
             geom->vertexBuffer(), geom->indexBuffer(), 0, geom->indexCount());
         const Aabb &geomAabb = geom->aabb();
         rcm.setAxisAlignedBoundingBox(ri,
