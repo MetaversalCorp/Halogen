@@ -35,6 +35,10 @@ fragment {
             color *= texture(materialParams_baseColorMap, getUV0());
         }
         color.a *= materialParams.opacity;
+        // Inputs are straight alpha. "fade" blends premultiplied (ONE,
+        // ONE_MINUS_SRC_ALPHA) and Filament premultiplies only lit
+        // shading, so do it here, in linear light.
+        color.rgb *= color.a;
         material.baseColor = color;
     }
 }
