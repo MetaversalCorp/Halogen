@@ -87,6 +87,8 @@ void Geometry::commitParameters()
         commitQuad();
     else if (mSubtype == "cone"_s)
         commitCone();
+    else if (mSubtype == "line"_s)
+        commitLine();
     else
         commitTriangle();
 }
@@ -1977,6 +1979,142 @@ void Geometry::commitCone()
     mIndexBuffer->setBuffer(*engine,
         filament::IndexBuffer::BufferDescriptor(
             idxOwned, totalIndices * sizeof(uint32_t),
+            [](void *buf, size_t, void *) {
+                delete[] static_cast<uint32_t *>(buf);
+            }));
+
+    markCommitted();
+}
+
+void Geometry::commitLine()
+{
+    filament::Engine *engine = deviceState()->engine;
+
+    helium::Array1D *posArray =
+        getParamObject<helium::Array1D>("vertex.position");
+    helium::Array1D *colArray =
+        getParamObject<helium::Array1D>("vertex.color");
+    helium::Array1D *uvArray =
+        getParamObject<helium::Array1D>("vertex.attribute0");
+    helium::Array1D *idxArray =
+        getParamObject<helium::Array1D>("primitive.index");
+
+    if (!posArray || posArray->elementType() != ANARI_FLOAT32_VEC3) {
+        reportMessage(ANARI_SEVERITY_ERROR,
+            "line geometry requires 'vertex.position' as FLOAT32_VEC3");
+        return;
+    }
+
+    const uint32_t numVertices = uint32_t(posArray->totalSize());
+    if (numVertices < 2)
+        return;
+
+    const uint32_t *indexData = nullptr;
+    uint32_t indexCount = 0;
+    Corrade::Containers::Array<uint32_t> generated;
+
+    if (idxArray) {
+        if (idxArray->elementType() == ANARI_UINT32_VEC2) {
+            indexCount = uint32_t(idxArray->totalSize()) * 2u;
+            indexData = static_cast<const uint32_t *>(idxArray->data());
+        } else if (idxArray->elementType() == ANARI_UINT32) {
+            indexCount = uint32_t(idxArray->totalSize()) & ~1u;
+            indexData = static_cast<const uint32_t *>(idxArray->data());
+        } else {
+            reportMessage(ANARI_SEVERITY_ERROR,
+                "line geometry 'primitive.index' must be UINT32 or UINT32_VEC2");
+            return;
+        }
+    } else {
+        indexCount = numVertices & ~1u;
+        generated = Corrade::Containers::Array<uint32_t>{
+            Corrade::NoInit, indexCount};
+        for (uint32_t i = 0; i < indexCount; ++i)
+            generated[i] = i;
+        indexData = generated.data();
+    }
+
+    if (indexCount < 2 || !indexData)
+        return;
+
+    retireBuffers();
+    mPrimitiveKind = kPRIMITIVE_LINES;
+
+    const filament::math::float3 *posData =
+        static_cast<const filament::math::float3 *>(posArray->data());
+
+    mHasColors = colArray && colArray->totalSize() == numVertices;
+    mHasUV0 = uvArray
+        && uvArray->elementType() == ANARI_FLOAT32_VEC2
+        && uvArray->totalSize() == numVertices;
+    mHasUV1 = false;
+    mHasSkinning = false;
+
+    uint8_t bufIdx = 0;
+    const uint8_t posBuffer = bufIdx++;
+    const uint8_t colorBuffer = bufIdx++;
+    const uint8_t uv0Buffer = bufIdx++;
+    const uint8_t uv1Buffer = bufIdx++;
+
+    mVertexBuffer = filament::VertexBuffer::Builder()
+        .bufferCount(bufIdx)
+        .vertexCount(numVertices)
+        .attribute(filament::VertexAttribute::POSITION, posBuffer,
+            filament::VertexBuffer::AttributeType::FLOAT3)
+        .attribute(filament::VertexAttribute::COLOR, colorBuffer,
+            filament::VertexBuffer::AttributeType::FLOAT4)
+        .attribute(filament::VertexAttribute::UV0, uv0Buffer,
+            filament::VertexBuffer::AttributeType::FLOAT2)
+        .attribute(filament::VertexAttribute::UV1, uv1Buffer,
+            filament::VertexBuffer::AttributeType::FLOAT2)
+        .build(*engine);
+
+    auto *posOwned = new filament::math::float3[numVertices];
+    std::memcpy(posOwned, posData,
+        numVertices * sizeof(filament::math::float3));
+    mVertexBuffer->setBufferAt(*engine, posBuffer,
+        filament::VertexBuffer::BufferDescriptor(
+            posOwned,
+            numVertices * sizeof(filament::math::float3),
+            [](void *buf, size_t, void *) {
+                delete[] static_cast<filament::math::float3 *>(buf);
+            }));
+
+    if (mHasColors) {
+        auto *colorData = new filament::math::float4[numVertices];
+        convertColors(colorData, colArray->data(),
+            colArray->elementType(), numVertices);
+        mVertexBuffer->setBufferAt(*engine, colorBuffer,
+            filament::VertexBuffer::BufferDescriptor(
+                colorData,
+                numVertices * sizeof(filament::math::float4),
+                [](void *buf, size_t, void *) {
+                    delete[] static_cast<filament::math::float4 *>(buf);
+                }));
+    }
+
+    if (mHasUV0) {
+        mVertexBuffer->setBufferAt(*engine, uv0Buffer,
+            filament::VertexBuffer::BufferDescriptor(
+                uvArray->data(),
+                uvArray->totalSize() * sizeof(float) * 2));
+    }
+
+    fillDefaultAttributes(engine, numVertices, colorBuffer, uv0Buffer,
+        uv1Buffer);
+
+    mAabb = computeAabb(posData, numVertices);
+
+    mIndexCount = indexCount;
+    auto *idxOwned = new uint32_t[mIndexCount];
+    std::memcpy(idxOwned, indexData, mIndexCount * sizeof(uint32_t));
+    mIndexBuffer = filament::IndexBuffer::Builder()
+        .indexCount(mIndexCount)
+        .bufferType(filament::IndexBuffer::IndexType::UINT)
+        .build(*engine);
+    mIndexBuffer->setBuffer(*engine,
+        filament::IndexBuffer::BufferDescriptor(
+            idxOwned, mIndexCount * sizeof(uint32_t),
             [](void *buf, size_t, void *) {
                 delete[] static_cast<uint32_t *>(buf);
             }));
