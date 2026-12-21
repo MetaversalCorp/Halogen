@@ -41,17 +41,13 @@ void World::clearObservers()
             o.ptr->removeChangeObserver(this);
     }
     mObserved.clear();
+    mObservedSet.clear();
 }
 
 void World::observe(helium::BaseObject *obj)
 {
-    if (!obj)
+    if (!obj || !mObservedSet.insert(obj).second)
         return;
-
-    for (const helium::IntrusivePtr<helium::BaseObject> &o : mObserved) {
-        if (o.ptr == obj)
-            return;
-    }
 
     obj->addChangeObserver(this);
     mObserved.push_back(helium::IntrusivePtr<helium::BaseObject>{obj});
@@ -95,20 +91,32 @@ static size_t countRenderableSurfaces(Instance *inst)
     return n;
 }
 
-bool World::instancesArePrefixGrow(const std::vector<Instance *> &aWant) const
+void World::observeInstance(Instance *inst)
 {
-    if (aWant.size() < mInstances.size())
-        return false;
-    for (size_t i = 0; i < mInstances.size(); ++i) {
-        if (mInstances[i].ptr != aWant[i])
-            return false;
-        // Group-surface growth (first VRM filling in unique draws) is still
-        // a prefix: existing entities stay, new surfaces append. A shrink
-        // still forces a full rebuild.
-        if (countRenderableSurfaces(aWant[i]) < aWant[i]->entityCount())
-            return false;
+    if (!inst || !inst->group())
+        return;
+    for (const helium::IntrusivePtr<Surface> &surf : inst->group()->surfaces()) {
+        if (!surf || !surf->isValid() || !surf->geometry() || !surf->material())
+            continue;
+        observe(surf->geometry());
+        observe(surf->material());
     }
-    return true;
+}
+
+void World::destroyEntitiesForInstance(Instance *inst)
+{
+    if (!inst || inst->entityCount() == 0)
+        return;
+
+    filament::Engine * const engine = deviceState()->engine;
+    for (const utils::Entity &e : inst->entities()) {
+        mScene->remove(e);
+        engine->getRenderableManager().destroy(e);
+        engine->getTransformManager().destroy(e);
+        utils::EntityManager::get().destroy(e);
+        mEntityBufferGeneration.erase(e.getId());
+    }
+    inst->clearEntities();
 }
 
 void World::appendEntitiesForInstance(Instance *inst,
@@ -159,12 +167,17 @@ void World::appendEntitiesForInstance(Instance *inst,
         // Same threshold as Surface::finalize: PCF + 4x MSAA over a skinned
         // VRM crowd TDRs the GPU, after which beginFrame never returns.
         const uint32_t idxCount = geom->indexCount();
-        const bool castShadows = !geom->hasSkinning()
+        const bool bLine = geom->primitiveKind() == Geometry::kPRIMITIVE_LINES;
+        const auto ePrimitive = bLine
+            ? filament::RenderableManager::PrimitiveType::LINES
+            : filament::RenderableManager::PrimitiveType::TRIANGLES;
+        const bool castShadows = !bLine
+            && !geom->hasSkinning()
             && idxCount <= 196608u;
 
         filament::RenderableManager::Builder builder(1);
         builder.geometry(0,
-                filament::RenderableManager::PrimitiveType::TRIANGLES,
+                ePrimitive,
                 geom->vertexBuffer(), geom->indexBuffer(),
                 0, geom->indexCount())
             .material(0, mat->materialInstance())
@@ -248,20 +261,17 @@ void World::rebindChangedGeometry(Instance *inst)
         if (!ri)
             continue;
 
+        const auto ePrimitive = geom->primitiveKind() == Geometry::kPRIMITIVE_LINES
+            ? filament::RenderableManager::PrimitiveType::LINES
+            : filament::RenderableManager::PrimitiveType::TRIANGLES;
         rcm.setGeometryAt(ri, 0,
-            filament::RenderableManager::PrimitiveType::TRIANGLES,
+            ePrimitive,
             geom->vertexBuffer(), geom->indexBuffer(), 0, geom->indexCount());
         const Aabb &geomAabb = geom->aabb();
         rcm.setAxisAlignedBoundingBox(ri,
             filament::Box{geomAabb.center(), geomAabb.halfExtent()});
         it->second = geom->bufferGeneration();
     }
-}
-
-void World::createEntitiesForInstance(Instance *inst,
-    std::vector<utils::Entity> &aWorldEntity)
-{
-    appendEntitiesForInstance(inst, aWorldEntity);
 }
 
 void World::finalize()
@@ -304,65 +314,78 @@ void World::finalize()
         }
     }
 
-    // Instances. A Tester06-style crowd rebinds the world instance array
-    // once per new copy. Destroying and recreating every Filament entity
-    // on that rebind is O(crowd) and is the 1 s hitch after each batch.
-    // When the new list is the old list plus copies at the end, only the
-    // new instances get entities.
+    // Instances, diffed by identity. An instance that stays in the list keeps
+    // its entities; only instances that left lose theirs and only new ones
+    // get entities. Rebuilding every entity whenever the list changed other
+    // than by appending made hiding or streaming one instance O(world) -- a
+    // crowd or a culled solar system churned every renderable on each rebind.
     helium::ObjectArray *instanceArray =
         getParamObject<helium::ObjectArray>("instance");
     std::vector<Instance *> aWant;
+    std::unordered_set<Instance *> setWant;
     if (instanceArray) {
         helium::BaseObject ** const handles = instanceArray->handlesBegin();
         const size_t total = instanceArray->totalSize();
         aWant.reserve(total);
+        setWant.reserve(total);
         for (size_t i = 0; i < total; ++i) {
             Instance *inst = static_cast<Instance *>(handles[i]);
-            if (inst && inst->group())
+            if (inst && inst->group() && setWant.insert(inst).second)
                 aWant.push_back(inst);
         }
     }
 
-    const bool bAppend = instancesArePrefixGrow(aWant);
-    if (!bAppend) {
-        clearObservers();
-        clearInstanceEntities();
-        engine->flush();
-        mInstances = {};
-        mInstanceEntities = {};
+    bool bDestroyed = false;
+    for (const helium::IntrusivePtr<Instance> &inst : mInstances) {
+        if (inst.ptr && setWant.find(inst.ptr) == setWant.end()) {
+            destroyEntitiesForInstance(inst.ptr);
+            bDestroyed = true;
+        }
     }
 
-    std::vector<helium::IntrusivePtr<Instance>> aInst;
-    std::vector<utils::Entity> aWorldEntity;
-    const size_t nKeep = bAppend ? mInstances.size() : 0;
-    bool bCreated = false;
-    aInst.reserve(aWant.size());
-    aWorldEntity.reserve(mInstanceEntities.size() + 16);
-    for (size_t i = 0; i < mInstanceEntities.size(); ++i)
-        aWorldEntity.push_back(mInstanceEntities[i]);
-    for (size_t i = 0; i < nKeep; ++i) {
-        aInst.emplace_back(mInstances[i]);
-        rebindChangedGeometry(aWant[i]);
-        const size_t nBefore = aWorldEntity.size();
-        appendEntitiesForInstance(aWant[i], aWorldEntity);
-        if (aWorldEntity.size() > nBefore)
-            bCreated = true;
+    // Group-surface growth (first VRM filling in unique draws) appends to the
+    // instance's entities; a group that lost surfaces cannot keep a prefix of
+    // them, so that one instance is rebuilt.
+    for (Instance *inst : aWant) {
+        if (countRenderableSurfaces(inst) < inst->entityCount()) {
+            destroyEntitiesForInstance(inst);
+            bDestroyed = true;
+        }
     }
-    for (size_t i = nKeep; i < aWant.size(); ++i) {
-        aInst.emplace_back(aWant[i]);
-        createEntitiesForInstance(aWant[i], aWorldEntity);
-        bCreated = true;
+
+    // The observer list holds references, so it is rebuilt from the kept
+    // instances after a removal; otherwise a departed instance's geometry and
+    // material would stay alive. New entities observe their own.
+    if (bDestroyed) {
+        clearObservers();
+        for (Instance *inst : aWant)
+            observeInstance(inst);
+        engine->flush();
+    }
+
+    bool bCreated = false;
+    size_t nEntity = 0;
+    for (Instance *inst : aWant) {
+        rebindChangedGeometry(inst);
+        std::vector<utils::Entity> aEntity_New;
+        appendEntitiesForInstance(inst, aEntity_New);
+        if (!aEntity_New.empty())
+            bCreated = true;
+        nEntity += inst->entityCount();
     }
 
     mInstances = Corrade::Containers::Array<helium::IntrusivePtr<Instance>>{
-        Corrade::NoInit, aInst.size()};
-    for (size_t i = 0; i < aInst.size(); ++i)
-        new (&mInstances[i]) helium::IntrusivePtr<Instance>{std::move(aInst[i])};
+        Corrade::NoInit, aWant.size()};
+    for (size_t i = 0; i < aWant.size(); ++i)
+        new (&mInstances[i]) helium::IntrusivePtr<Instance>{aWant[i]};
 
     mInstanceEntities = Corrade::Containers::Array<utils::Entity>{
-        Corrade::NoInit, aWorldEntity.size()};
-    for (size_t i = 0; i < aWorldEntity.size(); ++i)
-        new (&mInstanceEntities[i]) utils::Entity{aWorldEntity[i]};
+        Corrade::NoInit, nEntity};
+    size_t nAt = 0;
+    for (Instance *inst : aWant) {
+        for (const utils::Entity &e : inst->entities())
+            new (&mInstanceEntities[nAt++]) utils::Entity{e};
+    }
 
     if (bCreated)
         engine->flush();

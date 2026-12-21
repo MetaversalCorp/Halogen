@@ -25,6 +25,11 @@ struct Geometry : public Object
     filament::VertexBuffer *vertexBuffer() const { return mVertexBuffer; }
     filament::IndexBuffer *indexBuffer() const { return mIndexBuffer; }
     uint32_t indexCount() const { return mIndexCount; }
+    // 0 = triangles, 1 = Filament LINES. Surface and World read this when
+    // they bind the renderable; every other subtype stays triangles.
+    static constexpr uint8_t kPRIMITIVE_TRIANGLES = 0;
+    static constexpr uint8_t kPRIMITIVE_LINES = 1;
+    uint8_t primitiveKind() const { return mPrimitiveKind; }
     // Bumped every time the buffers are regenerated. Pointer identity cannot
     // detect a regeneration: the freed buffer's address is often reused.
     uint64_t bufferGeneration() const { return mBufferGeneration; }
@@ -42,6 +47,7 @@ private:
     void commitCurve();
     void commitQuad();
     void commitCone();
+    void commitLine();
     void fillDefaultAttributes(filament::Engine *engine, uint32_t vertexCount,
         uint8_t colorBuffer, uint8_t uv0Buffer, uint8_t uv1Buffer);
 
@@ -57,6 +63,7 @@ private:
     filament::IndexBuffer *mPrevIndexBuffer = nullptr;
     uint64_t mBufferGeneration = 0;
     uint32_t mIndexCount = 0;
+    uint8_t mPrimitiveKind = kPRIMITIVE_TRIANGLES;
     bool mHasColors = false;
     bool mHasUV0 = false;
     bool mHasUV1 = false;

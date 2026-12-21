@@ -45,11 +45,14 @@ void Camera::commitParameters()
         "direction", float3(0.0f, 0.0f, -1.0f));
     const float3 up = getParam<float3>("up", float3(0.0f, 1.0f, 0.0f));
 
+    // Add the direction in double, scaled up to the eye's own magnitude: a unit
+    // direction added to a camera far from the origin is rounded to the eye's
+    // precision (about 1 m at 1e16 m, even in double), which collapses the
+    // look-at target or snaps it to a coarse grid of directions.
     const filament::math::double3 eye = toDouble3(position);
-    const filament::math::double3 center = {
-        position[0] + direction[0],
-        position[1] + direction[1],
-        position[2] + direction[2]};
+    const double eyeLength = std::sqrt(eye.x * eye.x + eye.y * eye.y + eye.z * eye.z);
+    const double reach = (eyeLength > 1.0) ? eyeLength : 1.0;
+    const filament::math::double3 center = eye + toDouble3(direction) * reach;
     const filament::math::double3 upVec = toDouble3(up);
     mCamera->lookAt(eye, center, upVec);
 

@@ -99,6 +99,10 @@ void Sampler::commitImage2D()
 
     auto *imageArray = getParamObject<helium::Array2D>("image");
     if (!imageArray) {
+        if (mTexture) {
+            engine->destroy(mTexture);
+            mTexture = nullptr;
+        }
         reportMessage(ANARI_SEVERITY_ERROR,
             "image2D sampler requires 'image' parameter");
         return;
@@ -106,6 +110,10 @@ void Sampler::commitImage2D()
 
     const Corrade::Containers::String filterStr = getParamString("filter", "linear");
     mNearest = (filterStr == "nearest"_s);
+    // Halogen extension: "mipmap" false keeps "linear" filtering on a single
+    // level, so a texture drawn smaller than its size is not blurred by a
+    // lower mip (UI text). "nearest" never has mips.
+    mMipmap = !mNearest && getParam<bool>("mipmap", true);
     mWrapS = wrapFromString(getParamString("wrapMode1", "clampToEdge"));
     mWrapT = wrapFromString(getParamString("wrapMode2", "clampToEdge"));
     mInAttribute = getParamString("inAttribute", "attribute0");
@@ -122,7 +130,7 @@ void Sampler::commitImage2D()
     const size_t numPixels = size_t(width) * height;
 
     uint8_t levels = 1;
-    if (!mNearest) {
+    if (mMipmap) {
         uint32_t m = width > height ? width : height;
         while (m > 1) {
             m >>= 1;
@@ -130,40 +138,42 @@ void Sampler::commitImage2D()
         }
     }
 
-    auto *ownedData = new uint8_t[numPixels * 4];
-    convertToRGBA8(ownedData, imageArray->data(), type, numPixels);
-
-    const filament::Texture::InternalFormat fmt = mSrgb
+    const auto format = mSrgb
         ? filament::Texture::InternalFormat::SRGB8_A8
         : filament::Texture::InternalFormat::RGBA8;
 
-    // Keep the Filament Texture when size/format match. destroy()+Builder on a
-    // sampler the MaterialInstance still samples aborts Filament. Live video
-    // (and any later image2D rewrite) must setImage the existing object.
+    // A MaterialInstance keeps this Texture* until the material is rebuilt.
+    // Destroying it on a same-size recommit leaves FEngine::prepare with an
+    // invalid binding. Panels recommit image2D on every raster, so upload
+    // into the existing texture when its description still matches.
     const bool reuse = mTexture
         && mTexture->getWidth() == width
         && mTexture->getHeight() == height
-        && mTexture->getFormat() == fmt
-        && mTexture->getLevels() == levels;
+        && mTexture->getLevels() == levels
+        && mTexture->getFormat() == format
+        && mTexture->getTarget() == filament::Texture::Sampler::SAMPLER_2D;
 
-    if (!reuse) {
-        if (mTexture) {
-            engine->destroy(mTexture);
-            mTexture = nullptr;
-        }
+    if (mTexture && !reuse) {
+        engine->destroy(mTexture);
+        mTexture = nullptr;
+    }
+
+    if (!mTexture) {
         auto texUsage = filament::Texture::Usage::DEFAULT;
-        if (levels > 1) {
+        if (levels > 1)
             texUsage = texUsage | filament::Texture::Usage::GEN_MIPMAPPABLE;
-        }
         mTexture = filament::Texture::Builder()
             .width(width)
             .height(height)
             .levels(levels)
-            .format(fmt)
+            .format(format)
             .sampler(filament::Texture::Sampler::SAMPLER_2D)
             .usage(texUsage)
             .build(*engine);
     }
+
+    auto *ownedData = new uint8_t[numPixels * 4];
+    convertToRGBA8(ownedData, imageArray->data(), type, numPixels);
 
     using namespace filament::backend;
     auto upload = [](void *buf, uint32_t w, uint32_t h) {

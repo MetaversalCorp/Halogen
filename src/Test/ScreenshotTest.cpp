@@ -922,14 +922,18 @@ void ScreenshotTest::introspection()
     CORRADE_VERIFY(geomSubs[0] != nullptr);
     bool foundTriangle = false;
     bool foundCurve = false;
+    bool foundLine = false;
     for (int i = 0; geomSubs[i]; ++i) {
         if (std::strcmp(geomSubs[i], "triangle") == 0)
             foundTriangle = true;
         if (std::strcmp(geomSubs[i], "curve") == 0)
             foundCurve = true;
+        if (std::strcmp(geomSubs[i], "line") == 0)
+            foundLine = true;
     }
     CORRADE_VERIFY(foundTriangle);
     CORRADE_VERIFY(foundCurve);
+    CORRADE_VERIFY(foundLine);
 
     const char **camSubs =
         anariGetObjectSubtypes(device, ANARI_CAMERA);

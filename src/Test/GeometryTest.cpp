@@ -48,6 +48,7 @@ struct GeometryTest : Corrade::TestSuite::Tester {
     void quadPrimitiveColor();
     void triangleVertexColorConversion();
     void spherePerSphereRadius();
+    void lineGeometry();
 };
 
 GeometryTest::GeometryTest()
@@ -64,7 +65,88 @@ GeometryTest::GeometryTest()
         &GeometryTest::trianglePrimitiveColorWithNormalsAndUV,
         &GeometryTest::quadPrimitiveColor,
         &GeometryTest::triangleVertexColorConversion,
-        &GeometryTest::spherePerSphereRadius});
+        &GeometryTest::spherePerSphereRadius,
+        &GeometryTest::lineGeometry});
+}
+
+void GeometryTest::lineGeometry()
+{
+    DeviceFixture f;
+    CORRADE_VERIFY(f.device);
+
+    const float vertices[] = {
+        -0.5f, 0.0f, -3.0f,
+        0.5f, 0.0f, -3.0f};
+    const float colors[] = {
+        1.0f, 0.0f, 0.0f, 1.0f,
+        0.0f, 0.0f, 1.0f, 1.0f};
+    const uint32_t indices[] = {0, 1};
+
+    ANARIArray1D posArray = anariNewArray1D(
+        f.device, vertices, nullptr, nullptr, ANARI_FLOAT32_VEC3, 2);
+    ANARIArray1D colArray = anariNewArray1D(
+        f.device, colors, nullptr, nullptr, ANARI_FLOAT32_VEC4, 2);
+    ANARIArray1D idxArray = anariNewArray1D(
+        f.device, indices, nullptr, nullptr, ANARI_UINT32_VEC2, 1);
+
+    ANARIGeometry geom = anariNewGeometry(f.device, "line");
+    CORRADE_VERIFY(geom);
+
+    anariSetParameter(
+        f.device, geom, "vertex.position", ANARI_ARRAY1D, &posArray);
+    anariSetParameter(
+        f.device, geom, "vertex.color", ANARI_ARRAY1D, &colArray);
+    anariSetParameter(
+        f.device, geom, "primitive.index", ANARI_ARRAY1D, &idxArray);
+    anariCommitParameters(f.device, geom);
+
+    ANARIMaterial mat = anariNewMaterial(f.device, "unlit");
+    anariSetParameter(f.device, mat, "color", ANARI_STRING, "color");
+    anariCommitParameters(f.device, mat);
+
+    ANARISurface surface = anariNewSurface(f.device);
+    anariSetParameter(
+        f.device, surface, "geometry", ANARI_GEOMETRY, &geom);
+    anariSetParameter(
+        f.device, surface, "material", ANARI_MATERIAL, &mat);
+    anariCommitParameters(f.device, surface);
+
+    ANARIWorld world = anariNewWorld(f.device);
+    ANARIArray1D surfArr = anariNewArray1D(
+        f.device, &surface, nullptr, nullptr, ANARI_SURFACE, 1);
+    anariSetParameter(
+        f.device, world, "surface", ANARI_ARRAY1D, &surfArr);
+    anariCommitParameters(f.device, world);
+
+    ANARICamera camera = anariNewCamera(f.device, "perspective");
+    anariCommitParameters(f.device, camera);
+
+    ANARIRenderer renderer = anariNewRenderer(f.device, "default");
+    anariCommitParameters(f.device, renderer);
+
+    ANARIFrame frame = anariNewFrame(f.device);
+    const uint32_t imgSize[] = {32, 32};
+    anariSetParameter(f.device, frame, "size", ANARI_UINT32_VEC2, imgSize);
+    anariSetParameter(f.device, frame, "renderer", ANARI_RENDERER, &renderer);
+    anariSetParameter(f.device, frame, "camera", ANARI_CAMERA, &camera);
+    anariSetParameter(f.device, frame, "world", ANARI_WORLD, &world);
+    anariCommitParameters(f.device, frame);
+
+    anariRenderFrame(f.device, frame);
+    int ready = anariFrameReady(f.device, frame, ANARI_WAIT);
+    CORRADE_VERIFY(ready);
+
+    anariRelease(f.device, frame);
+    anariRelease(f.device, renderer);
+    anariRelease(f.device, camera);
+    anariRelease(f.device, surfArr);
+    anariRelease(f.device, world);
+    anariRelease(f.device, surface);
+    anariRelease(f.device, mat);
+    anariRelease(f.device, geom);
+    anariRelease(f.device, idxArray);
+    anariRelease(f.device, colArray);
+    anariRelease(f.device, posArray);
 }
 
 void GeometryTest::triangleGeometry()

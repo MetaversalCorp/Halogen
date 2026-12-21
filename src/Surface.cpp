@@ -221,10 +221,15 @@ void Surface::finalize()
     // per primitive, ~1M total) plus 4x MSAA can TDR the GPU. After a TDR,
     // Filament's flushAndWait never returns. Small procedural meshes still
     // cast; large uploaded assets only receive.
-    const bool castShadows = idxCount <= 196608u;
+    const bool bLine = mGeometry->primitiveKind() == Geometry::kPRIMITIVE_LINES;
+    const auto ePrimitive = bLine
+        ? filament::RenderableManager::PrimitiveType::LINES
+        : filament::RenderableManager::PrimitiveType::TRIANGLES;
+    // A 1px line has no area to shadow.
+    const bool castShadows = !bLine && idxCount <= 196608u;
 
     filament::RenderableManager::Builder(1)
-        .geometry(0, filament::RenderableManager::PrimitiveType::TRIANGLES,
+        .geometry(0, ePrimitive,
             vb, ib, 0, idxCount)
         .material(0, mMaterial->materialInstance())
         .boundingBox(box)
