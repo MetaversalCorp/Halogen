@@ -3,12 +3,18 @@
 
 #pragma once
 
+#include <filament/Box.h>
 #include <math/vec3.h>
 
 #include <algorithm>
 #include <limits>
 
 namespace Halogen {
+
+// Half extent given to a box that has none. Filament refuses to build a culled
+// or shadowed renderable whose box is empty, and a geometry whose vertices all
+// sit on one point has one; any box holding that point still bounds it.
+constexpr float EMPTY_HALF_EXTENT = 1e-4f;
 
 struct Aabb {
     filament::math::float3 min = {
@@ -38,6 +44,17 @@ struct Aabb {
     filament::math::float3 halfExtent() const
     {
         return (max - min) * 0.5f;
+    }
+
+    // The renderable box: center and half extent, widened to
+    // EMPTY_HALF_EXTENT when Filament would call it empty.
+    filament::Box box() const
+    {
+        filament::Box result = {center(), halfExtent()};
+        if (result.isEmpty())
+            result.halfExtent = {EMPTY_HALF_EXTENT, EMPTY_HALF_EXTENT,
+                EMPTY_HALF_EXTENT};
+        return result;
     }
 };
 

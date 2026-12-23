@@ -214,8 +214,7 @@ void Surface::finalize()
         }
     }
 
-    const Aabb &geomAabb = mGeometry->aabb();
-    const filament::Box box = {geomAabb.center(), geomAabb.halfExtent()};
+    const filament::Box box = mGeometry->aabb().box();
 
     // PCF shadow maps over a ~100k-triangle glTF (doughnut1Mb is ~100k tris
     // per primitive, ~1M total) plus 4x MSAA can TDR the GPU. After a TDR,

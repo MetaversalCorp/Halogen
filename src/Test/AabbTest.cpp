@@ -15,6 +15,8 @@ struct AabbTest : Corrade::TestSuite::Tester {
     void extendMultiplePoints();
     void computeAabbFromPositions();
     void centerAndHalfExtent();
+    void boxKeepsExtent();
+    void boxOfPointIsNotEmpty();
 };
 
 AabbTest::AabbTest()
@@ -23,7 +25,9 @@ AabbTest::AabbTest()
         &AabbTest::extendSinglePoint,
         &AabbTest::extendMultiplePoints,
         &AabbTest::computeAabbFromPositions,
-        &AabbTest::centerAndHalfExtent});
+        &AabbTest::centerAndHalfExtent,
+        &AabbTest::boxKeepsExtent,
+        &AabbTest::boxOfPointIsNotEmpty});
 }
 
 void AabbTest::defaultIsInvalid()
@@ -89,6 +93,36 @@ void AabbTest::centerAndHalfExtent()
     CORRADE_COMPARE(half.x, 1.0f);
     CORRADE_COMPARE(half.y, 2.0f);
     CORRADE_COMPARE(half.z, 3.0f);
+}
+
+void AabbTest::boxKeepsExtent()
+{
+    Halogen::Aabb aabb;
+    aabb.extend({0.0f, 0.0f, 0.0f});
+    aabb.extend({2.0f, 4.0f, 0.0f});
+
+    filament::Box box = aabb.box();
+    CORRADE_COMPARE(box.center.x, 1.0f);
+    CORRADE_COMPARE(box.center.y, 2.0f);
+    CORRADE_COMPARE(box.center.z, 0.0f);
+    CORRADE_COMPARE(box.halfExtent.x, 1.0f);
+    CORRADE_COMPARE(box.halfExtent.y, 2.0f);
+    CORRADE_COMPARE(box.halfExtent.z, 0.0f);
+}
+
+void AabbTest::boxOfPointIsNotEmpty()
+{
+    Halogen::Aabb aabb;
+    aabb.extend({-15.0f, -327.0f, 84.0f});
+
+    filament::Box box = aabb.box();
+    CORRADE_VERIFY(!box.isEmpty());
+    CORRADE_COMPARE(box.center.x, -15.0f);
+    CORRADE_COMPARE(box.center.y, -327.0f);
+    CORRADE_COMPARE(box.center.z, 84.0f);
+    CORRADE_COMPARE(box.halfExtent.x, Halogen::EMPTY_HALF_EXTENT);
+    CORRADE_COMPARE(box.halfExtent.y, Halogen::EMPTY_HALF_EXTENT);
+    CORRADE_COMPARE(box.halfExtent.z, Halogen::EMPTY_HALF_EXTENT);
 }
 
 }

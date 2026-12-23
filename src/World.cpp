@@ -161,9 +161,7 @@ void World::appendEntitiesForInstance(Instance *inst,
         aWorldEntity.push_back(e);
         aEntity_New.push_back(e);
 
-        const Aabb &geomAabb = geom->aabb();
-        filament::Box box = {
-            geomAabb.center(), geomAabb.halfExtent()};
+        const filament::Box box = geom->aabb().box();
         // Same threshold as Surface::finalize: PCF + 4x MSAA over a skinned
         // VRM crowd TDRs the GPU, after which beginFrame never returns.
         const uint32_t idxCount = geom->indexCount();
@@ -267,9 +265,7 @@ void World::rebindChangedGeometry(Instance *inst)
         rcm.setGeometryAt(ri, 0,
             ePrimitive,
             geom->vertexBuffer(), geom->indexBuffer(), 0, geom->indexCount());
-        const Aabb &geomAabb = geom->aabb();
-        rcm.setAxisAlignedBoundingBox(ri,
-            filament::Box{geomAabb.center(), geomAabb.halfExtent()});
+        rcm.setAxisAlignedBoundingBox(ri, geom->aabb().box());
         it->second = geom->bufferGeneration();
     }
 }
