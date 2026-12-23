@@ -214,6 +214,7 @@ void Surface::finalize()
         }
     }
 
+    mGeometry->warnIfDegenerateAabb();
     const Aabb &geomAabb = mGeometry->aabb();
     const filament::Box box = {geomAabb.center(), geomAabb.halfExtent()};
 

@@ -75,6 +75,19 @@ void Geometry::retireBuffers()
     ++mBufferGeneration;
 }
 
+void Geometry::warnIfDegenerateAabb()
+{
+    if (!mDegenerateAabbWarned && mAabb.isDegenerate())
+    {
+        mDegenerateAabbWarned = true;
+        const filament::math::float3 center = mAabb.center();
+        reportMessage(ANARI_SEVERITY_WARNING,
+            "'%s' geometry has a degenerate bounding box at (%g, %g, %g) "
+            "(%u indices); using a minimal extent so Filament accepts it",
+            mSubtype.data(), center.x, center.y, center.z, mIndexCount);
+    }
+}
+
 void Geometry::commitParameters()
 {
     if (mSubtype == "sphere"_s)

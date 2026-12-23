@@ -35,10 +35,30 @@ struct Aabb {
         return (min + max) * 0.5f;
     }
 
+    // True when the half-extent is shorter than kMinHalfExtent. Testing
+    // against a threshold rather than zero keeps the result independent
+    // of how Filament evaluates its own zero-length test.
+    bool isDegenerate() const
+    {
+        const filament::math::float3 half = (max - min) * 0.5f;
+        return half.x * half.x + half.y * half.y + half.z * half.z
+            < kMinHalfExtent * kMinHalfExtent;
+    }
+
+    // Filament aborts when a renderable that culls or takes part in
+    // shadows has a zero-length half-extent, so a degenerate box gets a
+    // minimal one. It is applied to the half-extent, not to min/max,
+    // because at large coordinates a small offset to min/max is lost to
+    // float32 rounding.
     filament::math::float3 halfExtent() const
     {
-        return (max - min) * 0.5f;
+        filament::math::float3 half = (max - min) * 0.5f;
+        if (isDegenerate())
+            half = {kMinHalfExtent, kMinHalfExtent, kMinHalfExtent};
+        return half;
     }
+
+    static constexpr float kMinHalfExtent = 1e-6f;
 };
 
 inline Aabb computeAabb(

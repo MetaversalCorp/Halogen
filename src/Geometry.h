@@ -40,6 +40,10 @@ struct Geometry : public Object
 
     const Aabb &aabb() const { return mAabb; }
 
+    // Called wherever the box is handed to Filament. A degenerate box is
+    // widened by Aabb::halfExtent(); this reports it, once per geometry.
+    void warnIfDegenerateAabb();
+
 private:
     void commitTriangle();
     void commitSphere();
@@ -68,6 +72,7 @@ private:
     bool mHasUV0 = false;
     bool mHasUV1 = false;
     bool mHasSkinning = false;
+    bool mDegenerateAabbWarned = false;
     Aabb mAabb;
 };
 

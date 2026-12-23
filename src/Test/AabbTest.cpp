@@ -15,6 +15,7 @@ struct AabbTest : Corrade::TestSuite::Tester {
     void extendMultiplePoints();
     void computeAabbFromPositions();
     void centerAndHalfExtent();
+    void degenerateHalfExtentNotEmpty();
 };
 
 AabbTest::AabbTest()
@@ -23,7 +24,8 @@ AabbTest::AabbTest()
         &AabbTest::extendSinglePoint,
         &AabbTest::extendMultiplePoints,
         &AabbTest::computeAabbFromPositions,
-        &AabbTest::centerAndHalfExtent});
+        &AabbTest::centerAndHalfExtent,
+        &AabbTest::degenerateHalfExtentNotEmpty});
 }
 
 void AabbTest::defaultIsInvalid()
@@ -89,6 +91,36 @@ void AabbTest::centerAndHalfExtent()
     CORRADE_COMPARE(half.x, 1.0f);
     CORRADE_COMPARE(half.y, 2.0f);
     CORRADE_COMPARE(half.z, 3.0f);
+}
+
+void AabbTest::degenerateHalfExtentNotEmpty()
+{
+    Halogen::Aabb aabb;
+    aabb.extend({1.0e12f, -2.0e12f, 3.0e12f});
+    aabb.extend({1.0e12f, -2.0e12f, 3.0e12f});
+    CORRADE_VERIFY(aabb.isDegenerate());
+
+    Halogen::Aabb tiny;
+    tiny.extend({0.0f, 0.0f, 0.0f});
+    tiny.extend({1.0e-23f, 0.0f, 0.0f});
+    CORRADE_VERIFY(tiny.isDegenerate());
+    filament::math::float3 tinyHalf = tiny.halfExtent();
+    CORRADE_COMPARE(tinyHalf.x, Halogen::Aabb::kMinHalfExtent);
+
+    Halogen::Aabb flat;
+    flat.extend({0.0f, 0.0f, 0.0f});
+    flat.extend({1.0f, 1.0f, 0.0f});
+    CORRADE_VERIFY(!flat.isDegenerate());
+    filament::math::float3 flatHalf = flat.halfExtent();
+    CORRADE_COMPARE(flatHalf.z, 0.0f);
+
+    filament::math::float3 center = aabb.center();
+    CORRADE_COMPARE(center.x, 1.0e12f);
+    CORRADE_COMPARE(center.y, -2.0e12f);
+    CORRADE_COMPARE(center.z, 3.0e12f);
+
+    filament::math::float3 half = aabb.halfExtent();
+    CORRADE_VERIFY(half.x * half.x + half.y * half.y + half.z * half.z > 0.0f);
 }
 
 }

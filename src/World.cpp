@@ -161,6 +161,7 @@ void World::appendEntitiesForInstance(Instance *inst,
         aWorldEntity.push_back(e);
         aEntity_New.push_back(e);
 
+        geom->warnIfDegenerateAabb();
         const Aabb &geomAabb = geom->aabb();
         filament::Box box = {
             geomAabb.center(), geomAabb.halfExtent()};
@@ -267,6 +268,7 @@ void World::rebindChangedGeometry(Instance *inst)
         rcm.setGeometryAt(ri, 0,
             ePrimitive,
             geom->vertexBuffer(), geom->indexBuffer(), 0, geom->indexCount());
+        geom->warnIfDegenerateAabb();
         const Aabb &geomAabb = geom->aabb();
         rcm.setAxisAlignedBoundingBox(ri,
             filament::Box{geomAabb.center(), geomAabb.halfExtent()});
